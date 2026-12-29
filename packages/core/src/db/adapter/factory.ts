@@ -557,12 +557,24 @@ export const createAdapterFactory =
 					}
 				}
 
-				if (
-					fieldAttr.type === "date" &&
-					value instanceof Date &&
-					!config.supportsDates
-				) {
-					newValue = value.toISOString();
+				if (fieldAttr.type === "date") {
+					const isPattern =
+						operator === "contains" ||
+						operator === "starts_with" ||
+						operator === "ends_with";
+					const transformDate = (item: unknown) => {
+						const date =
+							typeof item === "string" && !isPattern ? new Date(item) : item;
+						if (!(date instanceof Date) || Number.isNaN(date.getTime())) {
+							return item;
+						}
+						return config.supportsDates ? date : date.toISOString();
+					};
+					newValue = (
+						Array.isArray(value)
+							? value.map(transformDate)
+							: transformDate(value)
+					) as Where["value"];
 				}
 
 				if (fieldAttr.type === "boolean" && typeof newValue === "string") {

@@ -465,6 +465,89 @@ describe("createAdapterFactory where value coercion", () => {
 			],
 		]);
 	});
+
+	function setupWhereCapture(supportsDates: boolean) {
+		const seenValues: unknown[] = [];
+		const adapter = createAdapterFactory({
+			config: {
+				adapterId: "test-adapter",
+				adapterName: "Test Adapter",
+				supportsDates,
+			},
+			adapter: () =>
+				createCustomAdapter({
+					findMany: async <T>(
+						params: Parameters<CustomAdapter["findMany"]>[0],
+					) => {
+						seenValues.push(...(params.where ?? []).map((w) => w.value));
+						return [] as T[];
+					},
+				}),
+		})({});
+		return { adapter, seenValues };
+	}
+
+	/**
+	 * @see https://github.com/better-auth/better-auth/issues/ISSUE_NUMBER_PLACEHOLDER
+	 */
+	it("coerces string where values to a Date for date fields", async () => {
+		const { adapter, seenValues } = setupWhereCapture(true);
+
+		await adapter.findMany({
+			model: "user",
+			where: [
+				{
+					field: "createdAt",
+					operator: "gt",
+					value: "2026-01-16T16:50:54.888Z",
+				},
+				{ field: "createdAt", operator: "in", value: ["2026-01-17"] },
+			],
+		});
+
+		expect(seenValues).toEqual([
+			new Date("2026-01-16T16:50:54.888Z"),
+			[new Date("2026-01-17T00:00:00.000Z")],
+		]);
+	});
+
+	/**
+	 * @see https://github.com/better-auth/better-auth/issues/ISSUE_NUMBER_PLACEHOLDER
+	 */
+	it("writes date where values the way they are stored when dates are not supported", async () => {
+		const { adapter, seenValues } = setupWhereCapture(false);
+
+		await adapter.findMany({
+			model: "user",
+			where: [
+				// `+` sorts before the `Z` of the stored text.
+				{ field: "createdAt", value: "2026-01-16T16:50:54+00:00" },
+				{ field: "createdAt", operator: "in", value: ["2026-01-17"] },
+			],
+		});
+
+		expect(seenValues).toEqual([
+			"2026-01-16T16:50:54.000Z",
+			["2026-01-17T00:00:00.000Z"],
+		]);
+	});
+
+	/**
+	 * @see https://github.com/better-auth/better-auth/issues/ISSUE_NUMBER_PLACEHOLDER
+	 */
+	it("keeps date where values that are not a full date", async () => {
+		const { adapter, seenValues } = setupWhereCapture(true);
+
+		await adapter.findMany({
+			model: "user",
+			where: [
+				{ field: "createdAt", operator: "starts_with", value: "2026-01" },
+				{ field: "createdAt", operator: "gt", value: "yesterday" },
+			],
+		});
+
+		expect(seenValues).toEqual(["2026-01", "yesterday"]);
+	});
 });
 
 /**
