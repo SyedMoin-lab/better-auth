@@ -227,6 +227,7 @@ function getParameters(options: EndpointOptions) {
 	if (options.metadata?.openapi?.parameters) {
 		parameters.push(...options.metadata.openapi.parameters);
 	}
+	const isQueryOptional = options.query instanceof z.core.$ZodOptional;
 	const query =
 		options.query instanceof z.core.$ZodOptional
 			? options.query._zod.def.innerType
@@ -238,9 +239,13 @@ function getParameters(options: EndpointOptions) {
 		Object.entries(query._zod.def.shape).forEach(([key, value]) => {
 			if (value instanceof z.ZodType) {
 				const parameterSchema = toOpenApiSchema(value as z.ZodType<unknown>);
+				const isRequired =
+					!isQueryOptional &&
+					getZodInputOptionality(value as z.ZodType<unknown>) === undefined;
 				parameters.push({
 					name: key,
 					in: "query",
+					...(isRequired ? { required: true } : {}),
 					schema: parameterSchema,
 				});
 			}

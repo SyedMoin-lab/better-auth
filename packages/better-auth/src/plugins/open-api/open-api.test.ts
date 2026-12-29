@@ -221,6 +221,7 @@ const queryConstraintsPlugin = {
 				query: z.optional(
 					z.object({
 						referenceId: z.string().optional(),
+						requiredWithQuery: z.string(),
 					}),
 				),
 			},
@@ -1094,6 +1095,33 @@ describe("open-api", async () => {
 				in: "query",
 			}),
 		);
+	});
+
+	/**
+	 * @see https://github.com/better-auth/better-auth/issues/ISSUE_NUMBER_PLACEHOLDER
+	 */
+	it("should mark required query parameters", async () => {
+		const schema = await authWithQueryConstraints.api.generateOpenAPISchema();
+		const paths = schema.paths as Record<string, Path>;
+		const getRequired = (path: string) =>
+			Object.fromEntries(
+				(paths[path]?.get?.parameters ?? []).map((parameter) => [
+					parameter.name,
+					parameter.required,
+				]),
+			);
+
+		expect(getRequired("/test/query-constraints")).toEqual({
+			direct: true,
+			optional: undefined,
+			defaulted: undefined,
+			bounded: true,
+		});
+		// The whole query can be left out, so none of its fields is always required
+		expect(getRequired("/test/optional-query")).toEqual({
+			referenceId: undefined,
+			requiredWithQuery: undefined,
+		});
 	});
 
 	it("should not evaluate request body default factories", async () => {
