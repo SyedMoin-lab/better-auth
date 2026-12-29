@@ -228,6 +228,119 @@ describe("lastLoginMethod", async () => {
 		);
 	});
 
+	/**
+	 * @see https://github.com/better-auth/better-auth/issues/ISSUE_NUMBER_PLACEHOLDER
+	 */
+	it("should record the last login method for phone number OTP sign-in", async () => {
+		let otp = "";
+		const { auth, client, cookieSetter } = await getTestInstance({
+			plugins: [
+				lastLoginMethod({ storeInDatabase: true }),
+				phoneNumber({
+					sendOTP: async ({ code }) => {
+						otp = code;
+					},
+					signUpOnVerification: {
+						getTempEmail: (phone) => `${phone}@test.com`,
+					},
+				}),
+			],
+		});
+		const signInWithOTP = async () => {
+			const headers = new Headers();
+			await client.$fetch("/phone-number/send-otp", {
+				method: "POST",
+				body: { phoneNumber: "+251911121314" },
+			});
+			const { data } = await client.$fetch<{ user: { id: string } }>(
+				"/phone-number/verify",
+				{
+					method: "POST",
+					body: { phoneNumber: "+251911121314", code: otp },
+					onSuccess: cookieSetter(headers),
+				},
+			);
+			const user = await (await auth.$context).internalAdapter.findUserById(
+				data!.user.id,
+			);
+			return {
+				userId: data!.user.id,
+				cookie: parseCookies(headers.get("cookie") || "").get(
+					"better-auth.last_used_login_method",
+				),
+				stored: (user as { lastLoginMethod?: string | null } | null)
+					?.lastLoginMethod,
+			};
+		};
+
+		const signUp = await signInWithOTP();
+		expect(signUp).toMatchObject({
+			cookie: "phone-number",
+			stored: "phone-number",
+		});
+
+		// A returning user who last signed in another way
+		await (await auth.$context).internalAdapter.updateUser(signUp.userId, {
+			lastLoginMethod: "email",
+		});
+		expect(await signInWithOTP()).toEqual({
+			userId: signUp.userId,
+			cookie: "phone-number",
+			stored: "phone-number",
+		});
+	});
+
+	/**
+	 * @see https://github.com/better-auth/better-auth/issues/ISSUE_NUMBER_PLACEHOLDER
+	 */
+	it("should keep the last login method when a signed-in user changes their phone number", async () => {
+		let otp = "";
+		const { auth, client, signInWithTestUser } = await getTestInstance({
+			plugins: [
+				lastLoginMethod({ storeInDatabase: true }),
+				phoneNumber({
+					sendOTP: async ({ code }) => {
+						otp = code;
+					},
+				}),
+			],
+			// Refresh the session cookie on every request
+			session: { updateAge: 0 },
+		});
+		const { headers, user } = await signInWithTestUser();
+		await client.$fetch("/phone-number/send-otp", {
+			method: "POST",
+			body: { phoneNumber: "+251911121314" },
+			headers,
+		});
+		let setCookie = "";
+		const { data } = await client.$fetch<{ status: boolean }>(
+			"/phone-number/verify",
+			{
+				method: "POST",
+				body: {
+					phoneNumber: "+251911121314",
+					code: otp,
+					updatePhoneNumber: true,
+				},
+				headers,
+				onSuccess(context) {
+					setCookie = context.response.headers.get("set-cookie") || "";
+				},
+			},
+		);
+		expect(data?.status).toBe(true);
+		expect(setCookie).toContain("better-auth.session_token");
+		expect(setCookie).not.toContain("last_used_login_method");
+		const updated = await (await auth.$context).internalAdapter.findUserById(
+			user.id,
+		);
+		expect(updated).toMatchObject({
+			phoneNumber: "+251911121314",
+			lastLoginMethod: "email",
+		});
+	});
+
 	it("should set the last login method cookie for siwe", async () => {
 		const headers = new Headers();
 		await client.siwe.nonce();

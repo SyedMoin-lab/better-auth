@@ -95,6 +95,10 @@ export const lastLoginMethod = <O extends LastLoginMethodOptions>(
 		if (path === "/sign-in/email-otp") return "email-otp";
 		if (path === "/sign-in/username") return "username";
 		if (path === "/sign-in/phone-number") return "phone-number";
+		// With `updatePhoneNumber` this only changes the number of the signed-in user
+		if (path === "/phone-number/verify" && !ctx.body?.updatePhoneNumber) {
+			return "phone-number";
+		}
 		return null;
 	};
 	const getResolveContext = (ctx: GenericEndpointContext) => {
