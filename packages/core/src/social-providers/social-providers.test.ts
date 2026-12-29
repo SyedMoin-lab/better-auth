@@ -17,6 +17,7 @@ import {
 	generateCodeChallenge,
 	verifyProviderIdToken,
 } from "../oauth2";
+import { cloudflare } from "./cloudflare";
 import { cognito } from "./cognito";
 import { discord } from "./discord";
 import { socialProviders } from "./index";
@@ -294,6 +295,18 @@ describe("discord provider", () => {
 			additionalParams: { custom: "value", state: "attacker" },
 		});
 		expect(url.searchParams.get("custom")).toBe("value");
+		expect(url.searchParams.get("state")).toBe(baseState);
+	});
+});
+
+describe("cloudflare provider", () => {
+	it("forwards additionalParams while dropping reserved keys", async () => {
+		const provider = cloudflare({ ...credentials });
+		const url = await provider.createAuthorizationURL({
+			...baseInput,
+			additionalParams: { prompt: "consent", state: "attacker" },
+		});
+		expect(url.searchParams.get("prompt")).toBe("consent");
 		expect(url.searchParams.get("state")).toBe(baseState);
 	});
 });

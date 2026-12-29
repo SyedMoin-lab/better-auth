@@ -149,7 +149,13 @@ export const cloudflare = (options: CloudflareOptions) => {
 		id: "cloudflare",
 		name: "Cloudflare",
 		accountSubject: ({ profile }) => profile.id,
-		createAuthorizationURL({ state, scopes, codeVerifier, redirectURI }) {
+		createAuthorizationURL({
+			state,
+			scopes,
+			codeVerifier,
+			redirectURI,
+			additionalParams,
+		}) {
 			const _scopes = options.disableDefaultScope ? [] : ["user-details.read"];
 
 			if (options.scope?.length) {
@@ -168,6 +174,7 @@ export const cloudflare = (options: CloudflareOptions) => {
 				state,
 				codeVerifier,
 				redirectURI,
+				additionalParams,
 			});
 		},
 		validateAuthorizationCode: async ({ code, codeVerifier, redirectURI }) => {
