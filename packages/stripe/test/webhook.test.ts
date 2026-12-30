@@ -2776,6 +2776,98 @@ describe("stripe webhook", () => {
 				canceledAt: expect.any(Date),
 			});
 		});
+
+		/**
+		 * @see https://github.com/better-auth/better-auth/issues/ISSUE_NUMBER_PLACEHOLDER
+		 */
+		test("should call onSubscriptionCancel once when a subscription is canceled during its trial", async ({
+			memory,
+			stripeOptions,
+		}) => {
+			const onSubscriptionCancel = vi.fn();
+			const now = Math.floor(Date.now() / 1000);
+			const trialEnd = now + 7 * 24 * 60 * 60;
+			// Stripe keeps the status at "trialing" until the trial ends
+			const cancelEvent = createSubscriptionEvent(
+				"customer.subscription.updated",
+				{
+					id: "sub_trial_cancel",
+					customer: "cus_trial_cancel",
+					status: "trialing",
+					trial_start: now,
+					trial_end: trialEnd,
+					cancel_at_period_end: true,
+					cancel_at: trialEnd,
+					canceled_at: now,
+					cancellation_details: {
+						reason: "cancellation_requested",
+						feedback: "too_expensive",
+						comment: null,
+					},
+				},
+			);
+
+			const { auth } = await getTestInstance(
+				{
+					database: memory,
+					plugins: [
+						stripe({
+							...stripeOptions,
+							stripeClient: {
+								...stripeOptions.stripeClient,
+								webhooks: {
+									constructEventAsync: vi.fn().mockResolvedValue(cancelEvent),
+								},
+							} as unknown as Stripe,
+							subscription: {
+								...stripeOptions.subscription,
+								onSubscriptionCancel,
+							},
+						}),
+					],
+				},
+				{ disableTestUser: true },
+			);
+			const ctx = await auth.$context;
+			const { id: userId } = await ctx.adapter.create({
+				model: "user",
+				data: { email: "trial-cancel@test.com" },
+			});
+			await ctx.adapter.create({
+				model: "subscription",
+				data: {
+					referenceId: userId,
+					stripeCustomerId: "cus_trial_cancel",
+					stripeSubscriptionId: "sub_trial_cancel",
+					status: "trialing",
+					plan: "starter",
+				},
+			});
+
+			const sendWebhook = () =>
+				auth.handler(
+					new Request("http://localhost:3000/api/auth/stripe/webhook", {
+						method: "POST",
+						headers: { "stripe-signature": "test_signature" },
+						body: JSON.stringify(cancelEvent),
+					}),
+				);
+			await sendWebhook();
+			await sendWebhook();
+
+			expect(onSubscriptionCancel).toHaveBeenCalledTimes(1);
+			expect(onSubscriptionCancel).toHaveBeenCalledWith(
+				expect.objectContaining({
+					subscription: expect.objectContaining({
+						status: "trialing",
+						cancelAtPeriodEnd: true,
+					}),
+					cancellationDetails: expect.objectContaining({
+						feedback: "too_expensive",
+					}),
+				}),
+			);
+		});
 	});
 	describe("webhook: immediate cancellation (subscription deleted)", () => {
 		test("should set status=canceled and endedAt when subscription is immediately canceled", async ({

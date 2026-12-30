@@ -444,7 +444,7 @@ export async function onSubscriptionUpdated(
 		}
 
 		const isNewCancellation =
-			stripeSubscriptionUpdated.status === "active" &&
+			isActiveOrTrialing(stripeSubscriptionUpdated) &&
 			isStripePendingCancel(stripeSubscriptionUpdated) &&
 			!isPendingCancel(subscription);
 		if (isNewCancellation) {
